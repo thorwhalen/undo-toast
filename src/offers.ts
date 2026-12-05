@@ -122,6 +122,16 @@ export function createUndoOffers({
     return count > 1 ? advise(context, { count }) : advise(context);
   };
 
+  /**
+   * A toast that leaves takes its pointer, focus and touch holds with it: the browser sends no
+   * `focusout` or `pointerleave` for an element that is removed, so a hold made over a toast that was
+   * closed by the click that focused it would otherwise pause every later offer for good. (A
+   * replacing offer keeps them: the pointer may still be on the toast.) `hidden` is the page's.
+   */
+  function releaseToastHolds() {
+    for (const reason of ['hover', 'focus', 'touch'] as const) holds.delete(reason);
+  }
+
   function setView(l: Live, patch: Partial<OfferView>) {
     l.view = { ...l.view, ...patch };
   }
@@ -176,6 +186,7 @@ export function createUndoOffers({
     if (!l) return;
     stopTimer(l);
     live = null;
+    releaseToastHolds();
     const policy = how === 'close' ? l.view.advice.onClose : l.view.advice.onExpire;
     // Once Undo was pressed (running or failed), the user asked to cancel: never commit.
     if (policy === 'commit' && l.view.status === 'shown') commitAll(l.entries);
@@ -258,7 +269,10 @@ export function createUndoOffers({
         }
         return false;
       }
-      if (live === l) live = null;
+      if (live === l) {
+        live = null;
+        releaseToastHolds();
+      }
       drainQueue();
       emit();
       return true;

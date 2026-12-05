@@ -208,6 +208,34 @@ describe('createUndoOffers, after review', () => {
     expect(offers.current()).toBeNull();
   });
 
+  it('a toast that leaves takes its focus, hover and touch holds with it (#14)', async () => {
+    const clock = fakeTimers();
+    const offers = createUndoOffers({ timers: clock.timers });
+    const ctx = { hasUndoStack: true, reversal: 'compensating' } as const;
+    for (const reason of ['focus', 'hover', 'touch'] as const) {
+      offers.offer({ message: 'A', undo: () => {}, context: ctx });
+      offers.hold(reason, true); // the click that focuses Close...
+      offers.close(); // ...removes the toast: no focusout is ever sent
+      offers.offer({ message: 'B', undo: () => {}, context: ctx });
+      expect(offers.current()?.paused).toBe(false);
+      clock.tick(12_000);
+      expect(offers.current()).toBeNull();
+    }
+    // the same after an undo
+    offers.offer({ message: 'C', undo: () => ({ ok: true }), context: ctx });
+    offers.hold('focus', true);
+    expect(await offers.undo()).toBe(true);
+    offers.offer({ message: 'D', undo: () => {}, context: ctx });
+    expect(offers.current()?.paused).toBe(false);
+    // the page's own hold is not the toast's to release
+    offers.close();
+    offers.hold('hidden', true);
+    offers.offer({ message: 'E', undo: () => {}, context: ctx });
+    offers.close();
+    offers.offer({ message: 'F', undo: () => {}, context: ctx });
+    expect(offers.current()?.paused).toBe(true);
+  });
+
   it('queues an offer that arrives during an undo, so the undo failure stays visible', async () => {
     let fail!: (e: Error) => void;
     const offers = createUndoOffers({ onError: () => {} });
