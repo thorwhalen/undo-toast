@@ -11,6 +11,9 @@
 import { getUndoOffers } from '../index.js';
 import { bindPage, isApple, type OfferView, type UndoOffers } from '../offers.js';
 
+export { bindBottomDock } from './dock.js';
+export type { BottomDockOptions } from './dock.js';
+
 export interface MountUndoToastOptions {
   /** The offer store to show. Default: the page's shared one (`getUndoOffers()`). */
   offers?: UndoOffers;

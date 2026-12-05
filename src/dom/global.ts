@@ -3,5 +3,5 @@
  * defines a global `UndoToast` (`dist/undo-toast.global.js`), for a page with no module loader.
  */
 export * from '../index.js';
-export { mountUndoToast } from './index.js';
-export type { MountUndoToastOptions } from './index.js';
+export { mountUndoToast, bindBottomDock } from './index.js';
+export type { MountUndoToastOptions, BottomDockOptions } from './index.js';
