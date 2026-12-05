@@ -56,6 +56,19 @@ describe('mountUndoToast', () => {
     expect(q('.undo-toast')).toBeNull();
   });
 
+  it('a mouse click on Close does not leave the next toast paused (#14)', () => {
+    const offers = createUndoOffers();
+    unmount = mountUndoToast({ offers });
+    const context = { hasUndoStack: true, reversal: 'compensating' } as const;
+    offers.offer({ message: 'A', undo: () => {}, context });
+    const close = q<HTMLButtonElement>('.undo-toast-close')!;
+    close.focus(); // a mouse click focuses the button first
+    close.click(); // and the toast is removed with the focus still in it
+    expect(q('.undo-toast')).toBeNull();
+    offers.offer({ message: 'B', undo: () => {}, context });
+    expect(offers.current()?.paused).toBe(false);
+  });
+
   it('replaces the toast for a new offer, and shows a failed undo with Try again', async () => {
     const offers = createUndoOffers();
     unmount = mountUndoToast({ offers });
