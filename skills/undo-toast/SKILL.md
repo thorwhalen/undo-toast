@@ -32,6 +32,15 @@ What to tell it (run `npx undo-toast fields` for the full table):
 
 If the surface is not `toast`, do what it says: `none` (the change is the feedback; no toast), `confirm` (a dialog whose button is `confirmLabel`, the verb with the count, "Move 12 items to Trash", never "OK"; the button disabled until typed when `typeToConfirm`; then a pending button), `pending` (the control pending until the server answers; a failure toast with Retry that stays).
 
+### Two inputs that promote the advice
+
+Undo restores data; it does not make some actions safe. Two inputs of `advise` promote the tier by exactly one step (a toast or nothing becomes `confirm`; a `confirm` becomes typed), each with its own reason:
+
+- **`effects: ('money' | 'compute' | 'external')[]`**: what the action does that Undo cannot refund (spends, starts heavy work, sends something to other people). Reason `effect-not-refundable`. Put what it will cost in **`estimate`** ("about $4, about 3 min"); the advice echoes it (`advice.estimate`) for the dialog to state.
+- **`unseen: number`**: how many targets the person cannot see ("all 495 matching", picks a filter now hides). Reason `unseen-targets`; `advice.confirmNote` is the sentence for the dialog ("20 of the 37 are not shown now."). acture's `planSelection` knows this through `shown`; pass its `hidden` here so the policy lives in one place.
+
+Both together promote twice (confirm, then typed). **Count alone never promotes an action one Undo can take back** (a toast at 37 or at 100000 items); `timing.confirmTypeAbove` applies only to what cannot be undone. A typed confirmation asks for the count, not a phrase: `advice.confirmValue` is `{ value: String(count), inputMode: 'numeric' }`, so a person reads the count they are about to act on, and a phone's autocorrect cannot mangle it. (`typeToConfirm` stays a boolean.)
+
 ### Bulk actions on a selection
 
 The default: **ask for confirmation, with the count, unless one Undo takes the whole operation back, in place.** "Recoverable" is not enough: if taking it back means going to the playlist or the Trash and finding the items one by one, it is `reversal: 'manual'` and `advise` returns `confirm` (rule `bulk-confirm`). Earn the toast instead by running the whole selection as **one undo step** (one acture-undo transaction / history entry, one Restore for the batch), then say `compensating`; the reason `bulk-one-step-undo` explains the choice in words you can quote. Never show both a confirmation and an undo toast for one action. Presets: `move-to-trash`, `bulk-move-to-trash`, `add-to-collection`, and `delete-permanently` / `empty-trash` (always confirm; typed above `timing.confirmTypeAbove`, 10 by default, an estimate to expose as a setting). Take the count and the payload from the same selection object.

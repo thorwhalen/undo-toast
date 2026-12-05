@@ -23,6 +23,12 @@ export interface Advice {
   confirmLabel: string | null;
   /** When `surface` is `confirm`: keep the confirm button disabled until the user types the object's name or the count (an irreversible action over more than `timing.confirmTypeAbove` items). */
   typeToConfirm: boolean;
+  /** With `typeToConfirm`: what to make the person type, and the keyboard to show. The count, not a phrase: it is the value people misjudge, typing it makes them read it, and a sentence typed on a phone gets mangled by autocorrect. `null` otherwise. */
+  confirmValue: { value: string; inputMode: 'numeric' } | null;
+  /** When `surface` is `confirm`: a line to show in the dialog about the targets the person cannot see ("20 of the 37 are not shown now."), or `null`. */
+  confirmNote: string | null;
+  /** The context's `estimate`, for the dialog to state ("about $4, about 3 min"), or `null`. */
+  estimate: string | null;
   /** How long the toast stays, in ms; `null` = until the user closes it. Meaningless unless `surface` is `toast`. */
   durationMs: number | null;
   /** After a pause, the timer resumes with at least this much left. */
@@ -101,6 +107,13 @@ export function confirmLabel(c: Pick<ResolvedContext, 'count' | 'verb'>): string
   return c.count > 1 ? `${text} (${c.count})` : text;
 }
 const confirm = (): Partial<Advice> => ({ surface: 'confirm', durationMs: null });
+
+/** One step up: a toast or nothing becomes a confirmation; a confirmation becomes a typed one. `pending` stays. */
+const promote = (a: Advice, c: ResolvedContext): Partial<Advice> => {
+  if (a.surface === 'toast' || a.surface === 'none') return confirm();
+  if (a.surface === 'confirm' && !a.typeToConfirm) return { typeToConfirm: true, confirmValue: { value: String(c.count), inputMode: 'numeric' } };
+  return {};
+};
 
 /** The rules, in the order they apply. Hosts pass `rules` to replace them, or `[...RULES, mine]` to extend. */
 export const RULES: readonly Rule[] = [
@@ -229,12 +242,41 @@ export const RULES: readonly Rule[] = [
   },
 ];
 
+/**
+ * Promotions, applied after {@link RULES} whatever they decided (even after a `final` rule): what a
+ * one-step Undo does not make safe. Each moves the advice up by exactly one step (see `promote`).
+ * Count alone never promotes an action that one Undo can take back: only these inputs do.
+ */
+export const PROMOTIONS: readonly Rule[] = [
+  {
+    id: 'unseen-targets',
+    when: (c) => c.unseen > 0 && c.reversal !== 'manual',
+    then: (a, c) => {
+      const note = `${c.unseen} of the ${c.count} ${c.unseen === 1 ? 'is' : 'are'} not shown now.`;
+      // One-step undo: a confirmation naming the count. Irreversible (already asking): typed.
+      return { ...promote(a, c), confirmNote: note };
+    },
+    why: 'The person cannot see some of what the action reaches ("all 495 matching", picks a filter now hides), so a toast after the fact is not informed consent: ask first and name how many are unseen; when nothing can take it back, make them type the count.',
+    source: V,
+  },
+  {
+    id: 'effect-not-refundable',
+    when: (c) => c.effects.length > 0,
+    then: (a, c) => promote(a, c),
+    why: 'Undo restores the data and refunds nothing else: money spent, heavy computation started or something sent to other people stays done. Any such effect promotes the advice by one step (toast to confirm, confirm to typed); the dialog should state the `estimate`.',
+    source: V,
+  },
+];
+
 /** The advice every rule starts from: one polite, timed toast with Undo and a Close (×), no default button. */
 function baseAdvice(t: Timing): Advice {
   return {
     surface: 'toast',
     confirmLabel: null,
     typeToConfirm: false,
+    confirmValue: null,
+    confirmNote: null,
+    estimate: null,
     durationMs: t.actionMs,
     resumeMinMs: t.resumeMinMs,
     pauseOn: ['hover', 'focus', 'touch', 'hidden'],
@@ -254,6 +296,8 @@ function baseAdvice(t: Timing): Advice {
 export interface AdviseOptions {
   /** Replace the rule list (default {@link RULES}). */
   rules?: readonly Rule[];
+  /** Replace the promotions applied after the rules (default {@link PROMOTIONS}). */
+  promotions?: readonly Rule[];
   /** Change any number (default {@link TIMING}). */
   timing?: Partial<Timing>;
   /** Fields forced last, whatever the rules said (recorded as the `override` reason). */
@@ -272,7 +316,7 @@ export interface AdviseOptions {
 export function advise(
   action: PresetName | ActionContext = {},
   extra: ActionContext = {},
-  { rules = RULES, timing, overrides, label = confirmLabel }: AdviseOptions = {},
+  { rules = RULES, promotions = PROMOTIONS, timing, overrides, label = confirmLabel }: AdviseOptions = {},
 ): Advice {
   const t: Timing = { ...TIMING, ...timing };
   const context = resolveContext(typeof action === 'string' ? presetContext(action, extra) : { ...action, ...extra });
@@ -283,10 +327,19 @@ export function advise(
     advice.reasons = [...advice.reasons, { rule: rule.id, why: rule.why, source: rule.source }];
     if (rule.final) break;
   }
+  for (const rule of promotions) {
+    if (!rule.when(context, t)) continue;
+    advice = { ...advice, ...rule.then(advice, context, t) };
+    advice.reasons = [...advice.reasons, { rule: rule.id, why: rule.why, source: rule.source }];
+    // A typed confirmation always carries what to type, whichever rule made it so.
+    if (advice.typeToConfirm && !advice.confirmValue) advice.confirmValue = { value: String(context.count), inputMode: 'numeric' };
+  }
+  advice.estimate = context.estimate ?? null;
   if (overrides && Object.keys(overrides).length) {
     advice = { ...advice, ...overrides };
     advice.reasons = [...advice.reasons, { rule: 'override', why: `Set by the host: ${Object.keys(overrides).join(', ')}.`, source: 'caller' }];
   }
+  if (advice.typeToConfirm && !advice.confirmValue) advice.confirmValue = { value: String(context.count), inputMode: 'numeric' };
   if (advice.surface === 'confirm' && advice.confirmLabel === null) advice.confirmLabel = label(context);
   return advice;
 }

@@ -61,7 +61,7 @@ function main(argv: string[]): number {
   for (const [k, f] of fields) {
     const v = (values as Record<string, unknown>)[kebab(k)];
     if (v === undefined) continue;
-    context[k] = f.values === 'number' ? Number(v) : v;
+    context[k] = f.values === 'number' ? Number(v) : f.values === 'list' ? String(v).split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   const preset = positionals[0];
   out(preset ? advise(preset as keyof typeof PRESETS, context as ActionContext) : advise(context as ActionContext));

@@ -155,3 +155,47 @@ describe('bulk actions: confirm unless one Undo takes it all back', () => {
     expect(advise('add-to-collection', { count: 30, reversal: 'manual' }).surface).toBe('confirm');
   });
 });
+
+describe('what one Undo does not make safe: effects and unseen targets', () => {
+  const ids = (a: ReturnType<typeof advise>) => a.reasons.map((r) => r.rule);
+
+  it('an effect Undo cannot refund promotes by one step, with its reason and the estimate', () => {
+    const a = advise({ reversal: 'compensating', count: 37, effects: ['compute'], estimate: 'about 3 min' });
+    expect([a.surface, a.typeToConfirm, a.estimate]).toEqual(['confirm', false, 'about 3 min']);
+    expect(ids(a)).toContain('effect-not-refundable');
+    expect(a.confirmLabel).toBeNull(); // no verb given: the host writes one
+    expect(advise({ reversal: 'compensating', effects: ['money'], resultStaysInView: true }).surface).toBe('confirm'); // none -> confirm
+    const typed = advise({ reversal: 'none', count: 3, effects: ['external'] });
+    expect([typed.surface, typed.typeToConfirm, typed.confirmValue]).toEqual(['confirm', true, { value: '3', inputMode: 'numeric' }]); // confirm -> typed
+    expect(advise({ reversal: 'compensating', count: 2 }).estimate).toBeNull();
+  });
+
+  it('unseen targets promote a one-step-undo action to a confirmation that names them; an irreversible one to typed', () => {
+    const a = advise({ reversal: 'compensating', count: 37, unseen: 20 });
+    expect([a.surface, a.typeToConfirm, a.confirmNote]).toEqual(['confirm', false, '20 of the 37 are not shown now.']);
+    expect(ids(a)).toContain('unseen-targets');
+    const irr = advise({ reversal: 'none', count: 5, unseen: 1 });
+    expect([irr.typeToConfirm, irr.confirmNote]).toEqual([true, '1 of the 5 is not shown now.']);
+    expect(advise({ reversal: 'compensating', count: 37, unseen: 0 }).surface).toBe('toast');
+  });
+
+  it('count alone never promotes an action one Undo can take back', () => {
+    for (const count of [1, 37, 495, 100000]) {
+      for (const reversal of ['compensating', 'deferred'] as const) expect(advise({ reversal, count }).surface).toBe('toast');
+    }
+  });
+
+  it('the typed confirmation asks for the count, not a phrase', () => {
+    const a = advise('delete-permanently', { count: 495 });
+    expect([a.surface, a.typeToConfirm, a.confirmValue]).toEqual(['confirm', true, { value: '495', inputMode: 'numeric' }]);
+    expect(advise('delete-permanently', { count: 3 }).confirmValue).toBeNull();
+    const both = advise({ reversal: 'compensating', count: 12, effects: ['money'], unseen: 2 }); // two steps: confirm, then typed
+    expect([both.surface, both.typeToConfirm, both.confirmValue?.value]).toEqual(['confirm', true, '12']);
+  });
+
+  it('validates effects, dedupes, and promotions are replaceable', () => {
+    expect(() => resolveContext({ effects: ['bitcoin'] as never })).toThrow(/effects.*money.*compute.*external/);
+    expect(resolveContext({ effects: ['money', 'money'] }).effects).toEqual(['money']);
+    expect(advise({ reversal: 'compensating', effects: ['money'] }, {}, { promotions: [] }).surface).toBe('toast');
+  });
+});

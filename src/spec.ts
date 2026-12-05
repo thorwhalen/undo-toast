@@ -7,7 +7,9 @@
 
 /** One field of {@link ActionContext}: its allowed values, its default, and what it means. */
 interface FieldSpec<V> {
-  readonly values: readonly V[] | 'number' | 'string';
+  readonly values: readonly V[] | 'number' | 'string' | 'list';
+  /** With `values: 'list'`: the allowed members. */
+  readonly of?: readonly string[];
   readonly default: V | undefined;
   readonly describe: string;
 }
@@ -71,6 +73,24 @@ export const CONTEXT_FIELDS = {
     describe:
       "The user's own setting 'keep notices until I close them' (WCAG 2.2.1, Timing Adjustable). True makes a compensating toast stay until closed.",
   },
+  effects: {
+    values: 'list',
+    of: ['money', 'compute', 'external'] as const,
+    default: [] as string[],
+    describe:
+      "What the action does that Undo cannot refund, even when its data can be taken back in one step: 'money' (spends or charges), 'compute' (starts heavy work), 'external' (sends something to other people). Any effect promotes the advice by one step (toast or none to confirm, confirm to typed), with the reason 'effect-not-refundable'.",
+  },
+  estimate: {
+    values: 'string',
+    default: undefined,
+    describe: "What the confirmation should state about the effects, as the person will read it: 'about $4, about 3 min'. Echoed in the advice (`estimate`); `advise` does not parse it.",
+  },
+  unseen: {
+    values: 'number',
+    default: 0,
+    describe:
+      "How many of the targets the person cannot see now: 'all 495 matching', or picks a filter now hides. Above 0, an action one Undo can take back is promoted to a confirmation naming that count; an irreversible one to a typed confirmation.",
+  },
   message: {
     values: 'string',
     default: undefined,
@@ -85,13 +105,19 @@ export const CONTEXT_FIELDS = {
 } as const satisfies Record<string, FieldSpec<unknown>>;
 
 type Spec = typeof CONTEXT_FIELDS;
-type ValueOf<F> = F extends { values: readonly (infer V)[] } ? V : F extends { values: 'number' } ? number : string;
+type ValueOf<F> = F extends { values: readonly (infer V)[] }
+  ? V
+  : F extends { values: 'list'; of: readonly (infer E)[] }
+    ? E[]
+    : F extends { values: 'number' }
+      ? number
+      : string;
 
 /** What is known about the action to offer undo for. Every field is optional (see the defaults). */
 export type ActionContext = { -readonly [K in keyof Spec]?: ValueOf<Spec[K]> };
-type Optional = 'message' | 'verb';
+type Optional = 'message' | 'verb' | 'estimate';
 /** {@link ActionContext} with every default applied (except `message` and `verb`, which have none). */
-export type ResolvedContext = { -readonly [K in Exclude<keyof Spec, Optional>]-?: ValueOf<Spec[K]> } & { message?: string; verb?: string };
+export type ResolvedContext = { -readonly [K in Exclude<keyof Spec, Optional>]-?: ValueOf<Spec[K]> } & { message?: string; verb?: string; estimate?: string };
 
 /** Common actions, named, so `advise('remove-item')` is enough for the usual case. */
 export const PRESETS = {
@@ -171,6 +197,12 @@ export function resolveContext(context: ActionContext = {}): ResolvedContext {
       if (spec.default !== undefined) out[key] = spec.default;
       continue;
     }
+    if (spec.values === 'list') {
+      const bad = !Array.isArray(value) ? value : value.find((v) => !spec.of!.includes(v as string));
+      if (bad !== undefined) throw new Error(`undo-toast: "${key}" must be a list of ${spec.of!.map((v) => JSON.stringify(v)).join(', ')}, got ${JSON.stringify(bad)}.`);
+      out[key] = [...new Set(value as string[])];
+      continue;
+    }
     if (spec.values === 'number') {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
         throw new Error(`undo-toast: "${key}" must be a non-negative number, got ${String(value)}.`);
@@ -199,7 +231,8 @@ export function presetContext(name: string, extra: ActionContext = {}): ActionCo
 export function contextJsonSchema(): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   for (const [key, spec] of Object.entries(CONTEXT_FIELDS) as Array<[string, FieldSpec<unknown>]>) {
-    const type = spec.values === 'number' ? { type: 'number', minimum: 0 }
+    const type = spec.values === 'list' ? { type: 'array', items: { type: 'string', enum: [...spec.of!] }, uniqueItems: true }
+      : spec.values === 'number' ? { type: 'number', minimum: 0 }
       : spec.values === 'string' ? { type: 'string' }
       : spec.values.every((v) => typeof v === 'boolean') ? { type: 'boolean' }
       : { type: 'string', enum: [...spec.values] };
