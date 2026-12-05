@@ -198,4 +198,30 @@ describe('what one Undo does not make safe: effects and unseen targets', () => {
     expect(resolveContext({ effects: ['money', 'money'] }).effects).toEqual(['money']);
     expect(advise({ reversal: 'compensating', effects: ['money'] }, {}, { promotions: [] }).surface).toBe('toast');
   });
+
+  it('a deferred action is not promoted by an effect (nothing happens until the window ends)', () => {
+    const a = advise('send', { effects: ['external'] });
+    expect([a.surface, a.onExpire]).toEqual(['toast', 'commit']);
+    expect(ids(a)).not.toContain('effect-not-refundable');
+  });
+
+  it('a promotion that changed nothing leaves no reason; reasons keep their order', () => {
+    const pending = advise({ reversal: 'compensating', failsOften: true, effects: ['money'] });
+    expect(pending.surface).toBe('pending');
+    expect(ids(pending)).not.toContain('effect-not-refundable');
+    const typed = advise({ reversal: 'none', count: 50, effects: ['money'] });
+    expect(ids(typed)).toEqual(['irreversible']);
+    const both = advise({ reversal: 'compensating', count: 5, unseen: 2, effects: ['money'] });
+    expect(ids(both).slice(-2)).toEqual(['unseen-targets', 'effect-not-refundable']);
+  });
+
+  it('overrides cannot leave a stale confirmValue or note, and the default list is not shared', () => {
+    const off = advise({ reversal: 'none', count: 50 }, {}, { overrides: { typeToConfirm: false } });
+    expect(off.confirmValue).toBeNull();
+    const toast = advise({ reversal: 'compensating', count: 5, unseen: 2 }, {}, { overrides: { surface: 'toast' } });
+    expect(toast.confirmNote).toBeNull();
+    (resolveContext({}).effects as string[]).push('money');
+    expect(resolveContext({}).effects).toEqual([]);
+    expect(() => advise({ count: 3, unseen: 5 })).toThrow(/cannot exceed/);
+  });
 });

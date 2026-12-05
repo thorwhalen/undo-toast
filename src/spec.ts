@@ -194,7 +194,7 @@ export function resolveContext(context: ActionContext = {}): ResolvedContext {
   for (const [key, spec] of Object.entries(CONTEXT_FIELDS) as Array<[string, FieldSpec<unknown>]>) {
     const value = (context as Record<string, unknown>)[key];
     if (value === undefined) {
-      if (spec.default !== undefined) out[key] = spec.default;
+      if (spec.default !== undefined) out[key] = Array.isArray(spec.default) ? [...spec.default] : spec.default;
       continue;
     }
     if (spec.values === 'list') {
@@ -213,6 +213,9 @@ export function resolveContext(context: ActionContext = {}): ResolvedContext {
       throw new Error(`undo-toast: "${key}" must be one of ${spec.values.map((v) => JSON.stringify(v)).join(', ')}, got ${JSON.stringify(value)}.`);
     }
     out[key] = value;
+  }
+  if ((out.unseen as number) > (out.count as number)) {
+    throw new Error(`undo-toast: "unseen" (${String(out.unseen)}) cannot exceed "count" (${String(out.count)}).`);
   }
   return out as ResolvedContext;
 }

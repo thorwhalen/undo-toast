@@ -261,9 +261,9 @@ export const PROMOTIONS: readonly Rule[] = [
   },
   {
     id: 'effect-not-refundable',
-    when: (c) => c.effects.length > 0,
+    when: (c) => c.effects.length > 0 && c.reversal !== 'deferred',
     then: (a, c) => promote(a, c),
-    why: 'Undo restores the data and refunds nothing else: money spent, heavy computation started or something sent to other people stays done. Any such effect promotes the advice by one step (toast to confirm, confirm to typed); the dialog should state the `estimate`.',
+    why: 'Undo restores the data and refunds nothing else: money spent, heavy computation started or something sent to other people stays done. Any such effect (of an action already done: a deferred one sends nothing until its window ends) promotes the advice by one step (toast to confirm, confirm to typed); the dialog should state the `estimate`.',
     source: V,
   },
 ];
@@ -329,9 +329,10 @@ export function advise(
   }
   for (const rule of promotions) {
     if (!rule.when(context, t)) continue;
-    advice = { ...advice, ...rule.then(advice, context, t) };
-    advice.reasons = [...advice.reasons, { rule: rule.id, why: rule.why, source: rule.source }];
-    // A typed confirmation always carries what to type, whichever rule made it so.
+    const next = { ...advice, ...rule.then(advice, context, t) };
+    // A promotion that changed nothing (already typed, or `pending`) does not claim it did.
+    if (JSON.stringify({ ...next, reasons: 0 }) === JSON.stringify({ ...advice, reasons: 0 })) continue;
+    advice = { ...next, reasons: [...advice.reasons, { rule: rule.id, why: rule.why, source: rule.source }] };
     if (advice.typeToConfirm && !advice.confirmValue) advice.confirmValue = { value: String(context.count), inputMode: 'numeric' };
   }
   advice.estimate = context.estimate ?? null;
@@ -339,7 +340,9 @@ export function advise(
     advice = { ...advice, ...overrides };
     advice.reasons = [...advice.reasons, { rule: 'override', why: `Set by the host: ${Object.keys(overrides).join(', ')}.`, source: 'caller' }];
   }
-  if (advice.typeToConfirm && !advice.confirmValue) advice.confirmValue = { value: String(context.count), inputMode: 'numeric' };
+  // Whatever the overrides did, what to type goes with typeToConfirm and nothing else.
+  advice.confirmValue = advice.typeToConfirm ? advice.confirmValue ?? { value: String(context.count), inputMode: 'numeric' } : null;
+  if (advice.surface !== 'confirm') advice.confirmNote = null;
   if (advice.surface === 'confirm' && advice.confirmLabel === null) advice.confirmLabel = label(context);
   return advice;
 }
