@@ -63,6 +63,9 @@ advise({ reversal: 'manual', count: 12, verb: 'Move {count} {item|items} to Tras
 // { surface: 'confirm', confirmLabel: 'Move 12 items to Trash', reasons: [{ rule: 'bulk-confirm', … }] }
 advise('bulk-move-to-trash', { count: 12 });             // a 15 s toast: one Undo restores the selection
 advise('empty-trash', { count: 40 }).typeToConfirm;      // true: irreversible, above timing.confirmTypeAbove (10)
+advise('empty-trash', { count: 40 }).confirmValue;       // { value: '40', inputMode: 'numeric' }: type the count, not a phrase
+advise({ reversal: 'compensating', count: 37, effects: ['compute'] }).surface; // 'confirm': Undo cannot refund compute (also 'money', 'external')
+advise({ reversal: 'compensating', count: 37, unseen: 20 }).surface;           // 'confirm': 20 targets the person cannot see
 ```
 
 Earn the toast by running the selection as one undo step (one history entry, one restore); the `bulk-one-step-undo` reason says so, for an agent to quote. Delete permanently and Empty Trash always confirm. A `manual` bulk action gets a plain confirmation however large (the items can still be recovered); only irreversible ones are typed. `{one|other}` in `verb` picks the singular at a count of 1, and `advise(…, …, { label })` replaces the wording (translations). Why: [`docs/research/bulk-confirm.md`](docs/research/bulk-confirm.md).

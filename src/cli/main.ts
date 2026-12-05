@@ -10,7 +10,7 @@
  */
 
 import { parseArgs } from 'node:util';
-import { advise, RULES } from '../advise.js';
+import { advise, RULES, PROMOTIONS } from '../advise.js';
 import { CONTEXT_FIELDS, PRESETS, contextJsonSchema, type ActionContext } from '../spec.js';
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -39,7 +39,7 @@ function main(argv: string[]): number {
   if (command === 'fields') return out(CONTEXT_FIELDS), 0;
   if (command === 'schema') return out(contextJsonSchema()), 0;
   if (command === 'presets') return out(PRESETS), 0;
-  if (command === 'rules') return out(RULES.map(({ id, why, source, final }) => ({ id, why, source, final: !!final }))), 0;
+  if (command === 'rules') return out([...RULES, ...PROMOTIONS].map(({ id, why, source, final }) => ({ id, why, source, final: !!final }))), 0;
   if (command !== 'advise') {
     process.stderr.write(`undo-toast: unknown command "${command}".\n\n${HELP}`);
     return 2;
@@ -61,7 +61,7 @@ function main(argv: string[]): number {
   for (const [k, f] of fields) {
     const v = (values as Record<string, unknown>)[kebab(k)];
     if (v === undefined) continue;
-    context[k] = f.values === 'number' ? Number(v) : v;
+    context[k] = f.values === 'number' ? Number(v) : f.values === 'list' ? String(v).split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   const preset = positionals[0];
   out(preset ? advise(preset as keyof typeof PRESETS, context as ActionContext) : advise(context as ActionContext));
