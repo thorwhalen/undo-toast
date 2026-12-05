@@ -19,7 +19,9 @@ const OWN_EVENTS = ['transitionend', 'transitioncancel', 'animationend'] as cons
  * right above it when it is there, floating bars (a safe-area gap below them) included.
  *
  * Returns `unbind`, which stops watching and removes the property. It also runs by itself once the
- * element is no longer in the document (the next measure notices it).
+ * element has left the document (noticed on the next observer callback or resize). One bar per
+ * property: two binds on the same property share it, and either `unbind` removes it. A bar that
+ * comes back later needs a new bind (in React, pass the element from a callback ref kept in state).
  */
 export function bindBottomDock(el: HTMLElement | null | undefined, { property = '--undo-toast-dock', active = true }: BottomDockOptions = {}): () => void {
   if (!el || !active) return () => {}; // never touch the property this instance did not write
@@ -38,14 +40,16 @@ export function bindBottomDock(el: HTMLElement | null | undefined, { property = 
     view.removeEventListener('resize', measure);
     root.style.removeProperty(property);
   };
-  const measure = () => {
+  const run = (binding: boolean) => {
     if (!bound) return;
-    if (!el.isConnected) return unbind();
+    // Bound before it is in the page (create, bind, then append) is fine; a bar that LEAVES is not watched any more.
+    if (!binding && !el.isConnected) return unbind();
     const rect = el.getBoundingClientRect();
     const vh = viewport();
     const lift = Number.isFinite(rect.top) ? Math.min(vh, Math.max(0, vh - rect.top)) : rect.height;
     root.style.setProperty(property, `${lift}px`);
   };
+  const measure = () => run(false);
   const own = (e: Event) => {
     if (e.target === el) measure(); // not every hover inside the bar
   };
@@ -53,7 +57,7 @@ export function bindBottomDock(el: HTMLElement | null | undefined, { property = 
   // ancestor moving): an IntersectionObserver sees it whatever moved it.
   const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(measure, { threshold: [0, 0.25, 0.5, 0.75, 1] });
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-  measure();
+  run(true);
   io?.observe(el);
   ro?.observe(el);
   for (const ev of OWN_EVENTS) el.addEventListener(ev, own);

@@ -65,6 +65,17 @@ describe('bindBottomDock', () => {
     expect(dock()).toBe('');
   });
 
+  it('binds a bar that is not in the page yet (create, bind, then append)', () => {
+    const late = document.createElement('div');
+    place(late, 720);
+    const unbind = bindBottomDock(late);
+    document.body.append(late);
+    window.dispatchEvent(new Event('resize'));
+    expect(dock()).toBe('80px');
+    unbind();
+    late.remove();
+  });
+
   it('unbind twice is harmless, and the global build exports it', () => {
     place(bar, 720);
     const unbind = bindBottomDock(bar);
