@@ -98,6 +98,12 @@ useBottomDock(playerRef);   // the toast sits just above the player (floating ba
 // a bar that mounts later than this hook: pass the element itself (a callback ref kept in state)
 ```
 
+Without React (`undo-toast/dom`, or `UndoToast.bindBottomDock` from the script-tag build) it is the same rule as one call, which returns `unbind` (it also unbinds itself once the bar has left the page):
+
+```js
+const unbind = UndoToast.bindBottomDock(document.querySelector('.selection-bar'));   // { property?, active? } as in the hook
+```
+
 ## The host's own buttons
 
 An app with its own pressable component (large touch targets, a tap guard, a lockout after a press: an app for users with hand tremor needs all three) draws the controls itself and keeps the toast's policy (timing, pauses, hotkeys, coalescing, failure and *Try again*):

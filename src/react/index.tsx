@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type MutableRefObject, type ReactNode, type Ref, type RefObject } from 'react';
 import { getUndoOffers } from '../index.js';
+import { bindBottomDock } from '../dom/dock.js';
 import { bindPage, isApple, type OfferView, type UndoOffers } from '../offers.js';
 
 export { matchesHotkey } from '../offers.js';
@@ -200,33 +201,6 @@ export function useBottomDock(
   const isRef = !!target && !(typeof HTMLElement !== 'undefined' && target instanceof HTMLElement);
   useEffect(() => {
     const el = isRef ? (target as RefObject<HTMLElement | null>).current : (target as HTMLElement | null);
-    const root = document.documentElement;
-    if (!el || !active) return; // never touch the property this instance did not write
-    // The layout viewport (what position: fixed uses): steady under pinch-zoom and the Android
-    // keyboard, and it follows iOS's toolbar collapse.
-    const viewport = () => Math.max(window.innerHeight, root.clientHeight);
-    const measure = () => {
-      const top = el.getBoundingClientRect().top;
-      const vh = viewport();
-      const lift = Number.isFinite(top) ? Math.min(vh, Math.max(0, vh - top)) : el.getBoundingClientRect().height;
-      root.style.setProperty(property, `${lift}px`);
-    };
-    measure();
-    // A slide is a transform (no resize, maybe no transition event: reduced motion, JS-driven,
-    // an ancestor moving): an IntersectionObserver sees it whatever moved it.
-    const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(measure, { threshold: [0, 0.25, 0.5, 0.75, 1] });
-    io?.observe(el);
-    const own = (e: Event) => { if (e.target === el) measure(); }; // not every hover inside the bar
-    for (const ev of ['transitionend', 'transitioncancel', 'animationend']) el.addEventListener(ev, own);
-    window.addEventListener('resize', measure);
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    ro?.observe(el);
-    return () => {
-      io?.disconnect();
-      ro?.disconnect();
-      for (const ev of ['transitionend', 'transitioncancel', 'animationend']) el.removeEventListener(ev, own);
-      window.removeEventListener('resize', measure);
-      root.style.removeProperty(property);
-    };
+    return bindBottomDock(el, { property, active });
   }, [isRef ? (target as RefObject<HTMLElement | null>) : target, isRef, property, active]); // eslint-disable-line react-hooks/exhaustive-deps
 }
