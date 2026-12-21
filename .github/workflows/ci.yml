@@ -1,6 +1,7 @@
 # CI: typecheck, build and test on every push and PR. Publish to npm with trusted
 # publishing (OIDC, no token) when a push to main has the publish marker in its
-# commit SUBJECT (the first line; the body is ignored, so prose may mention it).
+# commit SUBJECT (the first line; the body is ignored, so prose may mention it). A subject that
+# starts with `Revert` never publishes: a revert quotes the reverted subject, marker included.
 # The npm trusted publisher for `undo-toast` points at this file: keep its name.
 name: ci
 
@@ -15,6 +16,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +30,7 @@ jobs:
     needs: test
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-npm]')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -38,7 +41,7 @@ jobs:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           subject="$(printf '%s\n' "$MSG" | head -n1)"
-          case "$subject" in *"[publish-npm]"*) echo go=1 >> "$GITHUB_OUTPUT" ;; *) echo "::notice::marker only in the body; not publishing" ;; esac
+          case "$subject" in Revert*) echo "::notice::a revert; not publishing" ;; *"[publish-npm]"*) echo go=1 >> "$GITHUB_OUTPUT" ;; *) echo "::notice::marker only in the body; not publishing" ;; esac
       - if: steps.gate.outputs.go == '1'
         uses: actions/checkout@v4
       - if: steps.gate.outputs.go == '1'
@@ -51,7 +54,7 @@ jobs:
             npm install -g npm@^11.5.1
           fi
       - if: steps.gate.outputs.go == '1'
-        run: npm ci
+        run: npm ci --ignore-scripts # the job that can mint the registry credential runs no install scripts
       - if: steps.gate.outputs.go == '1'
         name: Skip when this version is already on npm
         id: v
