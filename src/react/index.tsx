@@ -117,7 +117,8 @@ function Toast({ view, offers, toastRef, undoRef, returnFocus, renderAction }: T
       }}
       className="undo-toast"
       data-status={status}
-      // Not `onPointerEnter`: React drops it when the pointer comes from an element it has just removed (a replaced toast).
+      // Not `onPointerEnter`: when a toast is replaced under the pointer, the browser says the pointer comes from the
+      // live region around it, and React ignores an enter from an element of its own with no leave before it.
       onPointerOver={(e) => e.pointerType === 'mouse' && offers.hold('hover', true)}
       onPointerLeave={(e) => e.pointerType === 'mouse' && offers.hold('hover', false)}
       onPointerDown={(e) => e.pointerType !== 'mouse' && offers.hold('touch', true)}

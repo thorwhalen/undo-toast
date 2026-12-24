@@ -324,6 +324,7 @@ describe('createUndoOffers, a deferred action is never lost without a sign', () 
     const offers = createUndoOffers();
     const commit = vi.fn();
     expect(() => offers.offer({ message: 'Sent', undo: () => {}, commit })).toThrow(/never runs it/);
+    expect(() => offers.offer({ message: 'Starred', undo: () => {}, commit, context: 'toggle' })).toThrow(/never runs it/);
     expect(() => offers.offer({ message: 'Sent', undo: () => {}, context: 'send' })).toThrow(/no `commit` to run/);
     expect(offers.current()).toBeNull();
     // committing only on expiry, or only on close, is the host's to choose

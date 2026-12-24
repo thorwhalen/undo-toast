@@ -40,8 +40,8 @@ describe('UndoToast', () => {
     expect(offers.current()?.paused).toBe(true);
     act(() => void offers.offer({ message: 'B', undo: () => {}, context: { hasTrash: true } }));
     expect(toast()).not.toBe(first);
-    // Chromium and Firefox name the removed element as where the pointer comes from
-    fireEvent(toast(), pointer('pointerover', first));
+    // Chromium and Firefox name the live region around it as where the pointer comes from
+    fireEvent(toast(), pointer('pointerover', toast().parentElement!));
     expect(offers.current()?.paused).toBe(true);
     fireEvent(toast(), pointer('pointerout', document.body));
     expect(offers.current()?.paused).toBe(false);
