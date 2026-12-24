@@ -368,9 +368,9 @@ describe('createUndoOffers, a deferred action is never lost without a sign', () 
     const undoing = offers.undo();
     offers.offer({ message: 'B', undo: () => {}, commit: second, context: 'send' });
     offers.flush();
-    offers.flush();
-    expect(first).not.toHaveBeenCalled(); // its Undo was pressed
     expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled(); // its Undo was pressed
+    offers.flush(); // sent once, however often the page says it is closing
     expect(offers.current()).toBeNull();
     finish();
     await undoing;
