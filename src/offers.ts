@@ -11,6 +11,7 @@
 
 import { advise, type Advice, type PauseReason } from './advise.js';
 import type { ActionContext, PresetName } from './spec.js';
+import { readingText } from './text.js';
 
 export interface OfferInput {
   /** The text: past tense, object first ("“Intro” removed"). A function receives the count of a coalesced burst. */
@@ -21,13 +22,17 @@ export interface OfferInput {
    * convention; see `isFailure`).
    */
   undo: () => unknown;
-  /** For a deferred action: send it. Runs once, when the window ends without an undo. */
+  /**
+   * For a deferred action: send it. Runs once, when the window ends without an undo. It failed when it
+   * throws, rejects, or answers `false` or `{ ok: false }`, as `undo` does; `onError` is then told.
+   * Required when the advice commits, refused when it never would (see `offer`).
+   */
   commit?: () => unknown;
   /** How to offer it. Default: `advise(context)`, re-run with the count when a burst merges. */
   advice?: Advice;
   /** What `advise` is told when `advice` is not given (a preset name or a context). */
   context?: PresetName | ActionContext;
-  /** Offers with the same key merge while one shows, when the advice says `coalesce`. */
+  /** Offers with the same key merge while one shows, when the advice says `coalesce` and ends both the same way (commit or forget). */
   key?: string;
 }
 
@@ -48,15 +53,17 @@ export interface UndoOffers {
   /**
    * Offer undo for an action that just happened; replaces (and retires) any offer showing, or waits
    * until an undo in progress has settled. Returns its id, or null when the advice says no toast
-   * (`surface: 'none'`: the result is its own feedback). Throws when the advice says the action
-   * needed a confirmation or a pending control instead.
+   * (`surface: 'none'`: the result is its own feedback; a deferred action is then the caller's to
+   * send, `commit` is not run). Throws when the advice says the action
+   * needed a confirmation or a pending control instead, and when a deferred action could be lost
+   * without a sign: advice that commits with no `commit` to run, or a `commit` the advice never runs.
    */
   offer(input: OfferInput): number | null;
   /** Undo the offer showing (all of a coalesced burst, newest first). Resolves true when it worked. */
   undo(): Promise<boolean>;
   /** The user closed the toast: commit a deferred action now, or just hide it. */
   close(): void;
-  /** Hold or release the timer for one reason (hover, focus, touch, hidden). Holds belong to the page, so they carry over to the next offer. */
+  /** Hold or release the timer for one reason (hover, focus, touch, hidden). `hidden` is the page's and carries over to the next offer; the others belong to the toast showing and leave with it. */
   hold(reason: PauseReason, on: boolean): void;
   /** Commit a deferred offer now (call it on `pagehide`); the toast goes away. */
   flush(): void;
@@ -75,7 +82,7 @@ export interface UndoOffersOptions {
   };
   /** Told when a commit or an undo fails. Default: `console.error`. */
   onError?: (error: unknown, phase: 'commit' | 'undo') => void;
-  /** Whether an undo's resolved value means it failed. Default: `false` or `{ ok: false }`. */
+  /** Whether the resolved value of an undo or a commit means it failed. Default: `false` or `{ ok: false }`. */
   isFailure?: (result: unknown) => boolean;
 }
 
@@ -119,14 +126,16 @@ export function createUndoOffers({
   const adviceFor = (input: OfferInput, count: number): Advice => {
     if (input.advice) return input.advice;
     const context = input.context ?? {};
-    return count > 1 ? advise(context, { count }) : advise(context);
+    const extra = readingText(context, textOf(input, count));
+    return advise(context, count > 1 ? { ...extra, count } : extra);
   };
 
   /**
    * A toast that leaves takes its pointer, focus and touch holds with it: the browser sends no
    * `focusout` or `pointerleave` for an element that is removed, so a hold made over a toast that was
-   * closed by the click that focused it would otherwise pause every later offer for good. (A
-   * replacing offer keeps them: the pointer may still be on the toast.) `hidden` is the page's.
+   * closed by the click that focused it, or replaced under the pointer, would otherwise pause every
+   * later offer for good. A pointer still there is over the new toast, whose renderer holds again. `hidden` is
+   * the page's.
    */
   function releaseToastHolds() {
     for (const reason of ['hover', 'focus', 'touch'] as const) holds.delete(reason);
@@ -159,10 +168,29 @@ export function createUndoOffers({
     for (const e of entries) {
       if (!e.commit) continue;
       try {
-        Promise.resolve(e.commit()).catch((err) => onError(err, 'commit'));
+        Promise.resolve(e.commit())
+          .then((result) => {
+            if (isFailure(result)) throw new Error('undo-toast: the commit reported failure');
+          })
+          .catch((err) => onError(err, 'commit'));
       } catch (err) {
         onError(err, 'commit');
       }
+    }
+  }
+
+  /** Refuse an offer whose deferred action would be dropped without a sign. */
+  function checkCommit({ commit }: OfferInput, advice: Advice) {
+    const commits = advice.onExpire === 'commit' || advice.onClose === 'commit';
+    if (commit && !commits) {
+      throw new Error(
+        "undo-toast: this offer has a `commit`, but its advice never runs it. Say reversal: 'deferred' in the context (or use the 'send' preset), or do the action first and leave `commit` out.",
+      );
+    }
+    if (!commit && commits && advice.surface === 'toast') {
+      throw new Error(
+        "undo-toast: this offer's advice commits when its window ends, but there is no `commit` to run. Pass `commit`, say reversal: 'compensating' if the action is already done, or, when something else sends it, use advice with overrides: { onExpire: 'forget', onClose: 'forget' }.",
+      );
     }
   }
 
@@ -204,11 +232,12 @@ export function createUndoOffers({
   return {
     offer(input) {
       const advice = adviceFor(input, 1);
-      if (advice.surface === 'none') return null;
-      if (advice.surface !== 'toast') {
+      if (advice.surface !== 'toast' && advice.surface !== 'none') {
         const why = advice.reasons.at(-1)?.why ?? '';
         throw new Error(`undo-toast: this action calls for '${advice.surface}', not an undo toast. ${why}`);
       }
+      checkCommit(input, advice);
+      if (advice.surface === 'none') return null;
       const l = live;
       if (l && l.view.status === 'undoing') {
         // Do not retire an undo in flight: its failure must stay visible. Show this one after it.
@@ -217,10 +246,11 @@ export function createUndoOffers({
         queued = { input, advice, id: ++seq };
         return queued.id;
       }
-      if (l && advice.coalesce && input.key !== undefined && l.input.key === input.key && l.view.status === 'shown') {
+      const count = l ? l.view.count + 1 : 1;
+      const merged = l && advice.coalesce && input.key !== undefined && l.input.key === input.key && l.view.status === 'shown' ? adviceFor(input, count) : null;
+      // Only what ends the same way merges: a deferred action merged under advice that forgets would never be sent.
+      if (l && merged && merged.onExpire === l.view.advice.onExpire && merged.onClose === l.view.advice.onClose) {
         stopTimer(l);
-        const count = l.view.count + 1;
-        const merged = adviceFor(input, count);
         l.entries.push({ undo: input.undo, commit: input.commit });
         l.remaining = merged.durationMs;
         l.input = input;
@@ -232,6 +262,7 @@ export function createUndoOffers({
       if (l) {
         stopTimer(l);
         live = null;
+        releaseToastHolds();
         const policy = l.view.advice.onExpire;
         if (policy === 'commit' && l.view.status === 'shown') commitAll(l.entries);
       }
@@ -299,11 +330,13 @@ export function createUndoOffers({
     },
 
     flush() {
-      if (live && live.view.advice.onExpire === 'commit') retire('expire');
+      // The waiting offer first: retiring the one showing would move it on screen, past this check.
       if (queued && queued.advice.onExpire === 'commit') {
-        commitAll([{ undo: queued.input.undo, commit: queued.input.commit }]);
+        const { undo, commit } = queued.input;
         queued = null;
+        commitAll([{ undo, commit }]);
       }
+      if (live && live.view.advice.onExpire === 'commit') retire('expire');
     },
 
     current: () => live?.view ?? null,

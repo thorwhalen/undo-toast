@@ -83,6 +83,26 @@ describe('mountUndoToast', () => {
     expect(q('.undo-toast-undo')!.textContent).toContain('Try again');
   });
 
+  it('writes nothing in the live region when only the pause changed', async () => {
+    const offers = createUndoOffers({ onError: () => {} });
+    unmount = mountUndoToast({ offers });
+    offers.offer({ message: 'Removed', undo: () => false, context: { hasTrash: true } });
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => seen.push(...records));
+    observer.observe(q('[aria-live]')!, { subtree: true, childList: true, characterData: true });
+    offers.hold('hover', true);
+    offers.hold('hover', false);
+    await flush();
+    expect(offers.current()?.paused).toBe(false);
+    expect(seen).toEqual([]);
+    await offers.undo(); // a change of text is still written
+    await flush();
+    expect(q('.undo-toast-message')!.textContent).toBe('Could not undo. Removed');
+    expect(q('.undo-toast-undo')!.textContent).toBe('Try again');
+    expect(seen.length).toBeGreaterThan(0);
+    observer.disconnect();
+  });
+
   it('F8 moves focus to Undo, and focus returns when the toast closes', () => {
     const offers = createUndoOffers();
     const field = document.createElement('button');

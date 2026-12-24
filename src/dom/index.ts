@@ -141,14 +141,19 @@ function build(view: OfferView, offers: UndoOffers, rememberFocus: (from: HTMLEl
   return { toast, undoButton: undo };
 }
 
-/** Bring an existing toast in line with the offer's current status (showing, undoing, failed). */
+/**
+ * Bring an existing toast in line with the offer's current status (showing, undoing, failed). Text is
+ * written only when it changed: the toast is inside a live region, so a screen reader may read it
+ * again at every write, also when only the pause changed.
+ */
 function update(toast: HTMLElement, undo: HTMLButtonElement, view: OfferView): void {
   const { advice, status } = view;
   const failed = status === 'failed';
   const undoing = status === 'undoing';
   toast.dataset.status = status;
-  toast.querySelector('.undo-toast-message')!.textContent = failed ? `${advice.failedText} ${view.message}` : view.message;
-  undo.textContent = failed ? advice.retryLabel : advice.undoLabel;
+  const message = toast.querySelector('.undo-toast-message')!;
+  const text = failed ? `${advice.failedText} ${view.message}` : view.message;
+  if (message.textContent !== text) message.textContent = text;
   if (undoing) {
     undo.setAttribute('aria-disabled', 'true');
     undo.setAttribute('aria-busy', 'true');
@@ -158,10 +163,14 @@ function update(toast: HTMLElement, undo: HTMLButtonElement, view: OfferView): v
     undo.removeAttribute('aria-busy');
     delete undo.dataset.pending;
   }
-  if (advice.hotkeys.undo && !failed) {
+  const label = failed ? advice.retryLabel : advice.undoLabel;
+  const keys = advice.hotkeys.undo && !failed ? (isApple() ? '⌘Z' : 'Ctrl+Z') : '';
+  if (undo.textContent === label + keys) return;
+  undo.textContent = label;
+  if (keys) {
     const hint = el('kbd', 'undo-toast-hint');
     hint.setAttribute('aria-hidden', 'true');
-    hint.textContent = isApple() ? '⌘Z' : 'Ctrl+Z';
+    hint.textContent = keys;
     undo.append(hint);
   }
 }
