@@ -9,6 +9,7 @@
 import { advise, type Advice } from './advise.js';
 import type { OfferInput } from './offers.js';
 import type { ActionContext, PresetName } from './spec.js';
+import { readingText } from './text.js';
 
 /** The part of zodal's `MutationFeedback` this needs. */
 export interface MutationFeedbackLike {
@@ -50,10 +51,14 @@ export interface UndoHistoryLike {
 
 /**
  * The offer for the action an undo history just recorded: Undo rolls that entry back, and the advice
- * knows the app owns Ctrl/Cmd+Z (so the toast is timed, and leaves that key alone). Call it right
- * after the action. When another change came after it, or Ctrl/Cmd+Z already took it, the undo fails
- * and says so, rather than taking back something else. A history without `entries` and `undoEntry`
- * can only roll back its newest entry, whatever that is by then.
+ * knows the app owns Ctrl/Cmd+Z (so the toast is timed, and leaves that key alone). When another
+ * change came after it, or Ctrl/Cmd+Z already took it, the undo fails and says so, rather than
+ * taking back that change. A history without `entries` and `undoEntry` can only roll back its newest
+ * entry, whatever that is by then.
+ *
+ * It takes the newest entry at the moment of the call, so call it once the dispatch has resolved
+ * (inside a command, or in an effect that runs before the entry is recorded, the newest entry is an
+ * earlier action's), and only for an action that recorded one.
  *
  * @example await registry.dispatch('app.segment.remove', { id }); offerUndo(offerFromHistory(history, { message: '“Intro” removed', context: 'remove-item' }));
  */
@@ -62,7 +67,7 @@ export function offerFromHistory(
   { message, context = {}, key }: { message: OfferInput['message']; context?: PresetName | ActionContext; key?: string },
 ): OfferInput {
   const text = typeof message === 'function' ? message(1) : message;
-  const advice = typeof context === 'string' ? advise(context, { message: text, hasUndoStack: true }) : advise({ message: text, ...context, hasUndoStack: true });
+  const advice = advise(context, { ...readingText(context, text), hasUndoStack: true });
   let undo: OfferInput['undo'] = () => history.undo();
   if (history.entries && history.undoEntry) {
     const entry = history.entries().at(-1);

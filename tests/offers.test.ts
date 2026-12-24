@@ -201,7 +201,7 @@ describe('createUndoOffers, after review', () => {
     offers.hold('hidden', false);
     offers.hold('hover', true);
     offers.offer({ message: 'B', undo: () => {}, context: { hasTrash: true } });
-    offers.hold('hover', true); // the new element's own pointerenter
+    offers.hold('hover', true); // the renderer, for the pointer now over the new element (react.test.tsx)
     clock.tick(60_000);
     expect(offers.current()?.message).toBe('B');
     offers.hold('hover', false);
@@ -313,7 +313,9 @@ describe('createUndoOffers, holds and texts of a replacing offer', () => {
     expect(duration({ message: () => long, context: { hasTrash: true } })).toBe(15_000);
     expect(duration({ message: long, context: 'move-to-trash' })).toBe(15_000);
     expect(duration({ message: long, context: { hasTrash: true, message: 'Removed' } })).toBe(10_000); // the context's own wins
+    expect(duration({ message: long, context: { hasTrash: true, message: undefined } })).toBe(15_000);
     expect(duration({ message: long, context: 'remove-item' })).toBeNull(); // a persistent toast stays persistent
+    expect(duration({ message: 5 as unknown as string, context: { hasTrash: true } })).toBe(10_000); // from a page without types
   });
 });
 
@@ -322,7 +324,6 @@ describe('createUndoOffers, a deferred action is never lost without a sign', () 
     const offers = createUndoOffers();
     const commit = vi.fn();
     expect(() => offers.offer({ message: 'Sent', undo: () => {}, commit })).toThrow(/never runs it/);
-    expect(() => offers.offer({ message: 'Starred', undo: () => {}, commit, context: 'toggle' })).toThrow(/never runs it/);
     expect(() => offers.offer({ message: 'Sent', undo: () => {}, context: 'send' })).toThrow(/no `commit` to run/);
     expect(offers.current()).toBeNull();
     // committing only on expiry, or only on close, is the host's to choose
@@ -330,6 +331,22 @@ describe('createUndoOffers, a deferred action is never lost without a sign', () 
       const advice = advise('send', {}, { overrides });
       expect(offers.offer({ message: 'Sent', undo: () => {}, commit, advice })).not.toBeNull();
     }
+  });
+
+  it('answers null, and leaves the sending to the caller, when a deferred action needs no toast', () => {
+    const offers = createUndoOffers();
+    const commit = vi.fn();
+    expect(offers.offer({ message: 'Sent', undo: () => {}, commit, advice: advise('send', {}, { overrides: { surface: 'none' } }) })).toBeNull();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('does not merge a burst whose parts end differently: the deferred part is sent', () => {
+    const offers = createUndoOffers();
+    const commit = vi.fn();
+    offers.offer({ message: 'A', undo: () => {}, commit, context: { reversal: 'deferred', frequency: 'frequent' }, key: 'k' });
+    offers.offer({ message: 'B', undo: () => {}, context: { reversal: 'compensating', frequency: 'frequent', hasTrash: true }, key: 'k' });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(offers.current()).toMatchObject({ message: 'B', count: 1 });
   });
 
   it('a refused offer leaves the one showing alone', () => {

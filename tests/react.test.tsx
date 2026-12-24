@@ -6,6 +6,10 @@ import { matchesHotkey, UndoToast } from '../src/react/index.js';
 
 afterEach(cleanup);
 
+/** A mouse pointer event (jsdom has no `pointerType`). */
+const pointer = (type: string, relatedTarget: Element) =>
+  Object.defineProperty(new MouseEvent(type, { bubbles: true, relatedTarget }), 'pointerType', { value: 'mouse' });
+
 describe('UndoToast', () => {
   it('keeps its polite live region mounted before any message', () => {
     render(<UndoToast offers={createUndoOffers()} />);
@@ -24,6 +28,23 @@ describe('UndoToast', () => {
     expect(screen.queryByText('Dismiss')).toBeNull();
     expect(screen.getByRole('button', { name: /Undo/ }).getAttribute('aria-describedby')).toBe(screen.getByText('“Intro” removed').id);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a toast that replaces one under the pointer pauses for that pointer, and goes on when it leaves', () => {
+    const offers = createUndoOffers();
+    render(<UndoToast offers={offers} />);
+    const toast = () => document.querySelector('.undo-toast')!;
+    act(() => void offers.offer({ message: 'A', undo: () => {}, context: { hasTrash: true } }));
+    const first = toast();
+    fireEvent(first, pointer('pointerover', document.body));
+    expect(offers.current()?.paused).toBe(true);
+    act(() => void offers.offer({ message: 'B', undo: () => {}, context: { hasTrash: true } }));
+    expect(toast()).not.toBe(first);
+    // Chromium and Firefox name the removed element as where the pointer comes from
+    fireEvent(toast(), pointer('pointerover', first));
+    expect(offers.current()?.paused).toBe(true);
+    fireEvent(toast(), pointer('pointerout', document.body));
+    expect(offers.current()?.paused).toBe(false);
   });
 
   it('undoes on the Undo button, and Enter elsewhere does nothing to it', async () => {

@@ -183,7 +183,7 @@ describe('adapters', () => {
     history.undo(); // Ctrl/Cmd+Z takes B: A is the last one again
     expect(await offers.undo()).toBe(true);
     expect(entries).toEqual([]);
-    // an action that recorded nothing has nothing to undo, whatever comes later
+    // with nothing recorded there is nothing to undo, whatever comes later
     offers.offer(offerFromHistory(history, { message: 'Nothing recorded' }));
     entries.push('C');
     expect(await offers.undo()).toBe(false);
@@ -195,6 +195,7 @@ describe('adapters', () => {
     const message = Array.from({ length: 30 }, () => 'word').join(' ');
     expect(offerFromHistory(history, { message }).advice?.durationMs).toBe(15_000);
     expect(offerFromHistory(history, { message: () => message, context: 'remove-item' }).advice?.durationMs).toBe(15_000);
+    expect(offerFromHistory(history, { message, context: { message: undefined } }).advice?.durationMs).toBe(15_000);
   });
 
   it('exports the context as a JSON Schema', () => {

@@ -11,6 +11,7 @@
 
 import { advise, type Advice, type PauseReason } from './advise.js';
 import type { ActionContext, PresetName } from './spec.js';
+import { readingText } from './text.js';
 
 export interface OfferInput {
   /** The text: past tense, object first ("“Intro” removed"). A function receives the count of a coalesced burst. */
@@ -31,7 +32,7 @@ export interface OfferInput {
   advice?: Advice;
   /** What `advise` is told when `advice` is not given (a preset name or a context). */
   context?: PresetName | ActionContext;
-  /** Offers with the same key merge while one shows, when the advice says `coalesce`. */
+  /** Offers with the same key merge while one shows, when the advice says `coalesce` and ends both the same way (commit or forget). */
   key?: string;
 }
 
@@ -52,7 +53,8 @@ export interface UndoOffers {
   /**
    * Offer undo for an action that just happened; replaces (and retires) any offer showing, or waits
    * until an undo in progress has settled. Returns its id, or null when the advice says no toast
-   * (`surface: 'none'`: the result is its own feedback). Throws when the advice says the action
+   * (`surface: 'none'`: the result is its own feedback; a deferred action is then the caller's to
+   * send, `commit` is not run). Throws when the advice says the action
    * needed a confirmation or a pending control instead, and when a deferred action could be lost
    * without a sign: advice that commits with no `commit` to run, or a `commit` the advice never runs.
    */
@@ -124,8 +126,7 @@ export function createUndoOffers({
   const adviceFor = (input: OfferInput, count: number): Advice => {
     if (input.advice) return input.advice;
     const context = input.context ?? {};
-    // The text counts towards the reading time, unless the context brings its own.
-    const extra: ActionContext = typeof context === 'object' && context.message !== undefined ? {} : { message: textOf(input, count) };
+    const extra = readingText(context, textOf(input, count));
     return advise(context, count > 1 ? { ...extra, count } : extra);
   };
 
@@ -133,7 +134,7 @@ export function createUndoOffers({
    * A toast that leaves takes its pointer, focus and touch holds with it: the browser sends no
    * `focusout` or `pointerleave` for an element that is removed, so a hold made over a toast that was
    * closed by the click that focused it, or replaced under the pointer, would otherwise pause every
-   * later offer for good. A pointer still there enters the new toast, which holds again. `hidden` is
+   * later offer for good. A pointer still there is over the new toast, whose renderer holds again. `hidden` is
    * the page's.
    */
   function releaseToastHolds() {
@@ -181,14 +182,14 @@ export function createUndoOffers({
   /** Refuse an offer whose deferred action would be dropped without a sign. */
   function checkCommit({ commit }: OfferInput, advice: Advice) {
     const commits = advice.onExpire === 'commit' || advice.onClose === 'commit';
-    if (commit && (!commits || advice.surface === 'none')) {
+    if (commit && !commits) {
       throw new Error(
         "undo-toast: this offer has a `commit`, but its advice never runs it. Say reversal: 'deferred' in the context (or use the 'send' preset), or do the action first and leave `commit` out.",
       );
     }
     if (!commit && commits && advice.surface === 'toast') {
       throw new Error(
-        "undo-toast: this offer's advice commits when its window ends, but there is no `commit` to run. Pass `commit`, or say reversal: 'compensating' if the action is already done.",
+        "undo-toast: this offer's advice commits when its window ends, but there is no `commit` to run. Pass `commit`, say reversal: 'compensating' if the action is already done, or, when something else sends it, use advice with overrides: { onExpire: 'forget', onClose: 'forget' }.",
       );
     }
   }
@@ -245,10 +246,11 @@ export function createUndoOffers({
         queued = { input, advice, id: ++seq };
         return queued.id;
       }
-      if (l && advice.coalesce && input.key !== undefined && l.input.key === input.key && l.view.status === 'shown') {
+      const count = l ? l.view.count + 1 : 1;
+      const merged = l && advice.coalesce && input.key !== undefined && l.input.key === input.key && l.view.status === 'shown' ? adviceFor(input, count) : null;
+      // Only what ends the same way merges: a deferred action merged under advice that forgets would never be sent.
+      if (l && merged && merged.onExpire === l.view.advice.onExpire && merged.onClose === l.view.advice.onClose) {
         stopTimer(l);
-        const count = l.view.count + 1;
-        const merged = adviceFor(input, count);
         l.entries.push({ undo: input.undo, commit: input.commit });
         l.remaining = merged.durationMs;
         l.input = input;

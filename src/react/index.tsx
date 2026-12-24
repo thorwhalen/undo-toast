@@ -117,7 +117,8 @@ function Toast({ view, offers, toastRef, undoRef, returnFocus, renderAction }: T
       }}
       className="undo-toast"
       data-status={status}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && offers.hold('hover', true)}
+      // Not `onPointerEnter`: React drops it when the pointer comes from an element it has just removed (a replaced toast).
+      onPointerOver={(e) => e.pointerType === 'mouse' && offers.hold('hover', true)}
       onPointerLeave={(e) => e.pointerType === 'mouse' && offers.hold('hover', false)}
       onPointerDown={(e) => e.pointerType !== 'mouse' && offers.hold('touch', true)}
       onPointerUp={(e) => e.pointerType !== 'mouse' && offers.hold('touch', false)}
