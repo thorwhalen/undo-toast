@@ -74,7 +74,7 @@ Earn the toast by running the selection as one undo step (one history entry, one
 
 `createUndoOffers()` holds the offer showing: its timer and pauses (`hold`), `undo` (guarded while it runs; a failure stays on screen with *Try again*), `close`, `flush` (commit a deferred action now; the React toast calls it on `pagehide`), coalescing by `key`, and `subscribe` + `current()` for any renderer. `offerUndo` uses a shared one.
 
-For a deferred action (an undo send), pass `commit`: it runs once when the window ends, the toast is closed or replaced, or the page is hidden for good.
+For a deferred action (an undo send), pass `commit`: it runs once when the window ends, the toast is closed or replaced, or the page is hidden for good. It fails as an `undo` does (it throws, rejects, or answers `false` or `{ ok: false }`), and `onError` of `createUndoOffers` is told. `offer` refuses a `commit` whose advice never runs it, and advice that commits with no `commit` to run.
 
 ## From zodal or acture
 

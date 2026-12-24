@@ -42,11 +42,18 @@ export function offerFromMutationFeedback(
 /** The part of acture-undo's `UndoHistory` this needs. */
 export interface UndoHistoryLike {
   undo(): { readonly ok: boolean } | boolean | void;
+  /** The entries, oldest first. With `undoEntry`, it binds the offer to the entry just recorded. */
+  entries?(): readonly unknown[];
+  /** Undo exactly this entry, or answer `{ ok: false }` when it is no longer the last one applied. */
+  undoEntry?(entry: unknown): { readonly ok: boolean };
 }
 
 /**
- * The offer for the action an undo history just recorded: Undo rolls the history back one entry,
- * and the advice knows the app owns Ctrl/Cmd+Z (so the toast is timed, and leaves that key alone).
+ * The offer for the action an undo history just recorded: Undo rolls that entry back, and the advice
+ * knows the app owns Ctrl/Cmd+Z (so the toast is timed, and leaves that key alone). Call it right
+ * after the action. When another change came after it, or Ctrl/Cmd+Z already took it, the undo fails
+ * and says so, rather than taking back something else. A history without `entries` and `undoEntry`
+ * can only roll back its newest entry, whatever that is by then.
  *
  * @example await registry.dispatch('app.segment.remove', { id }); offerUndo(offerFromHistory(history, { message: '“Intro” removed', context: 'remove-item' }));
  */
@@ -54,6 +61,12 @@ export function offerFromHistory(
   history: UndoHistoryLike,
   { message, context = {}, key }: { message: OfferInput['message']; context?: PresetName | ActionContext; key?: string },
 ): OfferInput {
-  const advice = typeof context === 'string' ? advise(context, { hasUndoStack: true }) : advise({ ...context, hasUndoStack: true });
-  return { message, undo: () => history.undo(), advice, ...(key === undefined ? {} : { key }) };
+  const text = typeof message === 'function' ? message(1) : message;
+  const advice = typeof context === 'string' ? advise(context, { message: text, hasUndoStack: true }) : advise({ message: text, ...context, hasUndoStack: true });
+  let undo: OfferInput['undo'] = () => history.undo();
+  if (history.entries && history.undoEntry) {
+    const entry = history.entries().at(-1);
+    undo = () => history.undoEntry!(entry);
+  }
+  return { message, undo, advice, ...(key === undefined ? {} : { key }) };
 }

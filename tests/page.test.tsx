@@ -165,6 +165,38 @@ describe('adapters', () => {
     expect(history.undo).toHaveBeenCalledTimes(1);
   });
 
+  it('undoes the entry its action recorded, and fails rather than take back a later one', async () => {
+    // acture-undo's rule: an entry can be undone only while it is the last one applied
+    let entries: string[] = [];
+    const history = {
+      undo: () => ({ ok: entries.pop() !== undefined }),
+      entries: () => [...entries],
+      undoEntry: (entry: unknown) => (entry !== undefined && entries.at(-1) === entry ? history.undo() : { ok: false }),
+    };
+    const offers = createUndoOffers({ onError: () => {} });
+    entries.push('A');
+    offers.offer(offerFromHistory(history, { message: 'A done' }));
+    entries.push('B'); // a second action, with no toast
+    expect(await offers.undo()).toBe(false);
+    expect(entries).toEqual(['A', 'B']);
+    expect(offers.current()?.status).toBe('failed');
+    history.undo(); // Ctrl/Cmd+Z takes B: A is the last one again
+    expect(await offers.undo()).toBe(true);
+    expect(entries).toEqual([]);
+    // an action that recorded nothing has nothing to undo, whatever comes later
+    offers.offer(offerFromHistory(history, { message: 'Nothing recorded' }));
+    entries.push('C');
+    expect(await offers.undo()).toBe(false);
+    expect(entries).toEqual(['C']);
+  });
+
+  it('gives a long message from a history its reading time', () => {
+    const history = { undo: () => ({ ok: true }) };
+    const message = Array.from({ length: 30 }, () => 'word').join(' ');
+    expect(offerFromHistory(history, { message }).advice?.durationMs).toBe(15_000);
+    expect(offerFromHistory(history, { message: () => message, context: 'remove-item' }).advice?.durationMs).toBe(15_000);
+  });
+
   it('exports the context as a JSON Schema', () => {
     const schema = contextJsonSchema() as { properties: Record<string, { enum?: unknown[]; type: string }> };
     expect(schema.properties.reversal?.enum).toEqual(['deferred', 'compensating', 'manual', 'none']);

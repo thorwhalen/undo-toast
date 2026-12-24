@@ -60,7 +60,7 @@ removeSegment(item);
 offerUndo({ message: `“${item.title}” removed`, undo: () => insertSegment(item, index), context: 'remove-item' });
 ```
 
-- **Deferred** (nothing sent yet): pass `commit` too. It runs once when the window ends, when the user closes the toast, when another offer replaces it, or on `pagehide`. `undo` then only restores the screen.
+- **Deferred** (nothing sent yet): pass `commit` too. It runs once when the window ends, when the user closes the toast, when another offer replaces it, or on `pagehide`. `undo` then only restores the screen. The context must say `reversal: 'deferred'` (or use the `send` preset): `offer` throws for a `commit` its advice never runs, and for deferred advice with no `commit`.
 - **A docked bottom bar** (a player, a tab bar): `useBottomDock(barRef)` on it. The toast then sits just above its visible part, and at the very bottom when the bar is gone or slid off-screen (a transform); `{ active: false }` for a bar hidden some other way. Without React: `bindBottomDock(el)` from `undo-toast/dom` (or `UndoToast.bindBottomDock` in the script-tag build), which returns `unbind`. Never hard-code an offset (`bottom: 11rem`): that is how a toast ends up a third of the way up the screen.
 - **A burst** (triage deletes): `key: 'remove'` and a message function `(n) => \`${n} segments removed\``; the advice for `frequency: 'frequent'` coalesces.
 - **An app with its own undo history** (acture-undo): `offerUndo(offerFromHistory(history, { message, context: 'remove-item' }))` after the dispatch. Undo rolls the history back one entry, `{ ok: false }` shows as a failure, and Ctrl/Cmd+Z stays the app's.

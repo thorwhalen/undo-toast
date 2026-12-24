@@ -192,7 +192,7 @@ describe('createUndoOffers, after review', () => {
     expect(await offers.undo()).toBe(true);
   });
 
-  it('carries holds over to a replacing offer (the pointer is still on the toast)', () => {
+  it('carries the page hold over to a replacing offer; a pointer still there holds the new toast again', () => {
     const clock = fakeTimers();
     const offers = createUndoOffers({ timers: clock.timers });
     offers.hold('hidden', true);
@@ -201,6 +201,7 @@ describe('createUndoOffers, after review', () => {
     offers.hold('hidden', false);
     offers.hold('hover', true);
     offers.offer({ message: 'B', undo: () => {}, context: { hasTrash: true } });
+    offers.hold('hover', true); // the new element's own pointerenter
     clock.tick(60_000);
     expect(offers.current()?.message).toBe('B');
     offers.hold('hover', false);
@@ -269,5 +270,110 @@ describe('createUndoOffers, after review', () => {
     expect(offers.current()?.advice.durationMs).toBe(10_000);
     offers.offer({ message: 'x', undo: () => {}, context, key: 'k' });
     expect(offers.current()?.advice.durationMs).toBe(15_000);
+  });
+});
+
+describe('createUndoOffers, holds and texts of a replacing offer', () => {
+  it('a replaced toast takes its focus, hover and touch holds with it; the hidden page still holds', () => {
+    const clock = fakeTimers();
+    const offers = createUndoOffers({ timers: clock.timers });
+    const context = { hasTrash: true } as const;
+    for (const reason of ['focus', 'hover', 'touch'] as const) {
+      offers.offer({ message: 'A', undo: () => {}, context });
+      offers.hold(reason, true);
+      offers.offer({ message: 'B', undo: () => {}, context }); // A's element goes: no leave event is ever sent
+      expect(offers.current()?.paused).toBe(false);
+      clock.tick(10_000);
+      expect(offers.current()).toBeNull();
+    }
+    offers.offer({ message: 'A', undo: () => {}, context });
+    offers.hold('hidden', true);
+    offers.offer({ message: 'B', undo: () => {}, context });
+    expect(offers.current()?.paused).toBe(true);
+  });
+
+  it('a burst merged into the same toast keeps its holds (the element stays)', () => {
+    const offers = createUndoOffers();
+    const context = { hasTrash: true, frequency: 'frequent' } as const;
+    offers.offer({ message: 'x', undo: () => {}, context, key: 'k' });
+    offers.hold('hover', true);
+    offers.offer({ message: 'x', undo: () => {}, context, key: 'k' });
+    expect(offers.current()?.count).toBe(2);
+    expect(offers.current()?.paused).toBe(true);
+  });
+
+  it('gives a long message its reading time without repeating it in the context', () => {
+    const offers = createUndoOffers();
+    const long = Array.from({ length: 30 }, () => 'word').join(' ');
+    const duration = (input: { message: string | ((n: number) => string); context: Parameters<typeof advise>[0] }) => {
+      offers.offer({ undo: () => {}, ...input });
+      return offers.current()?.advice.durationMs;
+    };
+    expect(duration({ message: long, context: { hasTrash: true } })).toBe(15_000);
+    expect(duration({ message: () => long, context: { hasTrash: true } })).toBe(15_000);
+    expect(duration({ message: long, context: 'move-to-trash' })).toBe(15_000);
+    expect(duration({ message: long, context: { hasTrash: true, message: 'Removed' } })).toBe(10_000); // the context's own wins
+    expect(duration({ message: long, context: 'remove-item' })).toBeNull(); // a persistent toast stays persistent
+  });
+});
+
+describe('createUndoOffers, a deferred action is never lost without a sign', () => {
+  it('refuses a commit the advice never runs, and advice that commits with nothing to run', () => {
+    const offers = createUndoOffers();
+    const commit = vi.fn();
+    expect(() => offers.offer({ message: 'Sent', undo: () => {}, commit })).toThrow(/never runs it/);
+    expect(() => offers.offer({ message: 'Starred', undo: () => {}, commit, context: 'toggle' })).toThrow(/never runs it/);
+    expect(() => offers.offer({ message: 'Sent', undo: () => {}, context: 'send' })).toThrow(/no `commit` to run/);
+    expect(offers.current()).toBeNull();
+    // committing only on expiry, or only on close, is the host's to choose
+    for (const overrides of [{ onClose: 'forget' }, { onExpire: 'forget' }] as const) {
+      const advice = advise('send', {}, { overrides });
+      expect(offers.offer({ message: 'Sent', undo: () => {}, commit, advice })).not.toBeNull();
+    }
+  });
+
+  it('a refused offer leaves the one showing alone', () => {
+    const offers = createUndoOffers();
+    offers.offer({ message: 'A', undo: () => {} });
+    expect(() => offers.offer({ message: 'B', undo: () => {}, context: 'send' })).toThrow();
+    expect(offers.current()?.message).toBe('A');
+  });
+
+  it('tells onError about a commit that answers false or not ok, as it does for one that throws', async () => {
+    const onError = vi.fn();
+    const offers = createUndoOffers({ onError });
+    const send = (commit: () => unknown) => {
+      offers.offer({ message: 'Sent', undo: () => {}, commit, context: 'send' });
+      offers.close();
+    };
+    send(() => false);
+    send(async () => ({ ok: false }));
+    send(() => Promise.reject(new Error('offline')));
+    send(() => { throw new Error('offline'); });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onError.mock.calls.map(([, phase]) => phase)).toEqual(['commit', 'commit', 'commit', 'commit']);
+    onError.mockClear();
+    send(() => undefined);
+    send(async () => ({ ok: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('flush sends an offer waiting behind an undo that is still running', async () => {
+    const offers = createUndoOffers();
+    const first = vi.fn();
+    const second = vi.fn();
+    let finish!: () => void;
+    offers.offer({ message: 'A', undo: () => new Promise<void>((r) => { finish = r; }), commit: first, context: 'send' });
+    const undoing = offers.undo();
+    offers.offer({ message: 'B', undo: () => {}, commit: second, context: 'send' });
+    offers.flush();
+    offers.flush();
+    expect(first).not.toHaveBeenCalled(); // its Undo was pressed
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(offers.current()).toBeNull();
+    finish();
+    await undoing;
+    expect(second).toHaveBeenCalledTimes(1);
   });
 });
